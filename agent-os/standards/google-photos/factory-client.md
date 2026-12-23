@@ -4,13 +4,13 @@ Use factory functions that return API clients bound to a profile.
 
 ```typescript
 // Good: Factory returns profile-scoped client
-const client = createPhotosClient(profileId);
-const albums = await client.listAlbums();
-const media = await client.getAlbumMediaItems(albumId);
+const client = createPickerClient(profileId);
+const session = await client.createSession();
+const items = await client.getAllMediaItems(session.id);
 
 // Bad: Passing profileId to every call
-await listAlbums(profileId);
-await getAlbumMediaItems(profileId, albumId);
+await createSession(profileId);
+await getAllMediaItems(profileId, sessionId);
 ```
 
 **Why:**

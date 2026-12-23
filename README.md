@@ -9,7 +9,7 @@ A private Netflix-style streaming platform for families. Browse, watch, and shar
 - **Photo Slideshows** — Turn family photos into presentations with transitions and background music
 - **Intro Clips** — Optional branded intro videos before clips (like the Netflix "ta-dum")
 - **Profile System** — Multiple family member profiles with avatars and themes
-- **Google Photos Import** — Import photos directly from Google Photos albums
+- **Google Photos Import** — Import photos picked in Google Photos (Picker API)
 - **Analytics Dashboard** — Real-time view tracking with per-profile stats, top clips, and watch trends
 - **Admin Panel** — Manage clips, categories, profiles, intros, music, and analytics (PIN-protected)
 - **Supabase Keep-Alive** — Automated pinging to prevent free-tier Supabase projects from pausing

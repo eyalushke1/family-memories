@@ -1,29 +1,29 @@
 # Pagination Pattern
 
-Google Photos API uses `pageToken`/`nextPageToken` for pagination.
+The Google Photos Picker API uses `pageToken`/`nextPageToken` for pagination.
+(The Library API album calls were removed: Google dropped their read scopes on 2025-03-31.)
 
 **Single page:**
 ```typescript
-const page = await client.listAlbums({ pageSize: 50, pageToken });
+const page = await client.listMediaItems(sessionId, pageToken);
 return {
-  albums: page.albums,
+  mediaItems: page.mediaItems,
   nextPageToken: page.nextPageToken,
 };
 ```
 
 **Fetch all pages:**
 ```typescript
-const allItems: GoogleAlbum[] = [];
+const allItems: PickerMediaItemRaw[] = [];
 let pageToken: string | undefined;
 
 do {
-  const page = await client.listAlbums({ pageSize: 50, pageToken });
-  allItems.push(...page.albums);
+  const page = await client.listMediaItems(sessionId, pageToken);
+  allItems.push(...page.mediaItems);
   pageToken = page.nextPageToken;
 } while (pageToken);
 ```
 
 **Rules:**
-- Default pageSize: 50 for albums, 100 for media items
-- Always handle empty arrays in response (`response.albums || []`)
-- API max: 50 items per batch for `batchGet` operations
+- Page size: 100 media items
+- Always handle empty arrays in response (`response.mediaItems || []`)
