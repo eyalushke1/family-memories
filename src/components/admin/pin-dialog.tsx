@@ -1,9 +1,8 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Lock, X } from 'lucide-react'
-import { setAdminAuthenticated } from './admin-auth-guard'
 
 interface PinDialogProps {
   onSuccess: () => void
@@ -12,58 +11,13 @@ interface PinDialogProps {
 }
 
 export function PinDialog({ onSuccess, onCancel, title = 'Enter Admin PIN' }: PinDialogProps) {
-  const [pin, setPin] = useState(['', '', '', ''])
+  const [pin, setPin] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [verifying, setVerifying] = useState(false)
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([])
 
-  useEffect(() => {
-    // Focus first input on mount
-    inputRefs.current[0]?.focus()
-  }, [])
-
-  const handleChange = (index: number, value: string) => {
-    if (!/^\d*$/.test(value)) return
-
-    const newPin = [...pin]
-    newPin[index] = value.slice(-1)
-    setPin(newPin)
-    setError(null)
-
-    // Move to next input
-    if (value && index < 3) {
-      inputRefs.current[index + 1]?.focus()
-    }
-
-    // Auto-submit when all digits entered
-    if (value && index === 3) {
-      const fullPin = [...newPin.slice(0, 3), value.slice(-1)].join('')
-      if (fullPin.length === 4) {
-        verifyPin(fullPin)
-      }
-    }
-  }
-
-  const handleKeyDown = (index: number, e: React.KeyboardEvent) => {
-    if (e.key === 'Backspace' && !pin[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus()
-    }
-    if (e.key === 'Escape' && onCancel) {
-      onCancel()
-    }
-  }
-
-  const handlePaste = (e: React.ClipboardEvent) => {
+  const verifyPin = async (e: React.FormEvent) => {
     e.preventDefault()
-    const pastedData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4)
-    if (pastedData.length === 4) {
-      const newPin = pastedData.split('')
-      setPin(newPin)
-      verifyPin(pastedData)
-    }
-  }
-
-  const verifyPin = async (pinCode: string) => {
+    if (!pin || verifying) return
     setVerifying(true)
     setError(null)
 
@@ -71,20 +25,15 @@ export function PinDialog({ onSuccess, onCancel, title = 'Enter Admin PIN' }: Pi
       const res = await fetch('/api/admin/pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinCode }),
+        body: JSON.stringify({ pin }),
       })
-
       const data = await res.json()
-
-      if (data.success && data.data.valid) {
-        // Store auth in session
-        setAdminAuthenticated(true)
+      if (res.ok && data.success) {
         onSuccess()
-      } else {
-        setError('Incorrect PIN')
-        setPin(['', '', '', ''])
-        inputRefs.current[0]?.focus()
+        return
       }
+      setError(data.error || 'Incorrect PIN')
+      setPin('')
     } catch {
       setError('Failed to verify PIN')
     } finally {
@@ -102,49 +51,47 @@ export function PinDialog({ onSuccess, onCancel, title = 'Enter Admin PIN' }: Pi
         {onCancel && (
           <button
             onClick={onCancel}
+            aria-label="Close"
             className="absolute top-4 right-4 p-1 text-text-muted hover:text-text-primary transition-colors"
           >
             <X size={20} />
           </button>
         )}
 
-        <div className="flex flex-col items-center gap-6">
+        <form onSubmit={verifyPin} className="flex flex-col items-center gap-6">
           <div className="w-16 h-16 rounded-full bg-accent/20 flex items-center justify-center">
             <Lock className="w-8 h-8 text-accent" />
           </div>
 
-          <div className="text-center">
-            <h2 className="text-xl font-semibold text-text-primary">{title}</h2>
-            <p className="text-sm text-text-muted mt-1">
-              Enter the 4-digit admin PIN code
-            </p>
-          </div>
+          <h2 className="text-xl font-semibold text-text-primary">{title}</h2>
 
-          <div className="flex gap-3" onPaste={handlePaste}>
-            {pin.map((digit, index) => (
-              <input
-                key={index}
-                ref={(el) => { inputRefs.current[index] = el }}
-                type="password"
-                inputMode="numeric"
-                maxLength={1}
-                value={digit}
-                onChange={(e) => handleChange(index, e.target.value)}
-                onKeyDown={(e) => handleKeyDown(index, e)}
-                disabled={verifying}
-                className="w-14 h-14 text-center text-2xl font-bold bg-bg-card border border-border rounded-lg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:opacity-50"
-              />
-            ))}
-          </div>
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-label="Admin PIN"
+            maxLength={8}
+            value={pin}
+            onChange={(e) => {
+              setPin(e.target.value.replace(/\D/g, ''))
+              setError(null)
+            }}
+            onKeyDown={(e) => e.key === 'Escape' && onCancel?.()}
+            disabled={verifying}
+            autoFocus
+            className="w-full h-14 text-center text-2xl font-bold tracking-widest bg-bg-card border border-border rounded-lg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:opacity-50"
+          />
 
-          {error && (
-            <p className="text-sm text-red-400">{error}</p>
-          )}
+          <button
+            type="submit"
+            disabled={!pin || verifying}
+            className="w-full h-11 rounded-lg bg-accent text-white font-medium disabled:opacity-50"
+          >
+            {verifying ? 'Checking...' : 'Continue'}
+          </button>
 
-          {verifying && (
-            <p className="text-sm text-text-muted">Verifying...</p>
-          )}
-        </div>
+          {error && <p role="alert" className="text-sm text-red-400 text-center">{error}</p>}
+        </form>
       </motion.div>
     </div>
   )

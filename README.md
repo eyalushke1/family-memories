@@ -66,6 +66,23 @@ scripts/enable-rls-all-tables.sql
 npm run dev
 ```
 
+## Admin PIN
+
+There is no default PIN: the admin panel stays closed until you set one of 6 to 8 digits.
+Run this once in the Supabase SQL editor with your own number, then change it any time in
+**Admin > Settings**:
+
+```sql
+INSERT INTO family_memories.settings (key, value)
+VALUES ('admin_pin', 'YOUR-NUMBER-HERE')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+```
+
+Five wrong PINs lock the admin panel for 15 minutes, doubling up to 24 hours. To unlock it
+yourself: `DELETE FROM family_memories.settings WHERE key = 'admin_pin_failures';`
+
+The PIN protects managing. Viewers do not sign in: anyone with the address can watch.
+
 ## Project Structure
 
 ```

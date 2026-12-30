@@ -6,6 +6,7 @@ import {
   issueMediaKey,
   verifyMediaKey,
 } from '@/lib/media/access'
+import { ADMIN_COOKIE_NAME, needsAdmin, verifyAdminKey } from '@/lib/admin/access'
 
 /**
  * Issues the short-lived `fm-media-key` cookie on page loads. The media routes
@@ -13,9 +14,20 @@ import {
  * directly. Browsers send it automatically on <video>/<img> requests, so no
  * client code needs to change.
  *
- * Admin routes remain protected client-side by AdminAuthGuard (PIN).
+ * Administrator endpoints are refused here without the signed cookie that a
+ * correct PIN sets (see lib/admin/access.ts). AdminAuthGuard only shows the
+ * PIN dialog; it protects nothing by itself.
  */
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl
+
+  if (/^\/+(api|%)/i.test(pathname)) {
+    if (needsAdmin(request.method, pathname) && !(await verifyAdminKey(request.cookies.get(ADMIN_COOKIE_NAME)?.value))) {
+      return NextResponse.json({ success: false, error: 'Administrator sign-in required' }, { status: 401 })
+    }
+    return NextResponse.next()
+  }
+
   const existing = request.cookies.get(MEDIA_COOKIE_NAME)?.value
 
   // Re-issue only when missing or no longer valid, so we aren't signing on
@@ -45,8 +57,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Run on page navigations so the cookie is issued before any media loads.
-  // Excludes API routes (they consume the cookie rather than issue it) and
-  // static assets.
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
+  // Pages (issue the media cookie before any media loads) and API routes
+  // (administrator check). Static assets are excluded.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 }

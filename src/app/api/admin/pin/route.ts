@@ -1,89 +1,108 @@
 import { NextRequest } from 'next/server'
+import { timingSafeEqual, createHash } from 'crypto'
 import { supabase } from '@/lib/supabase/client'
 import { checkSupabase } from '@/lib/api/supabase-check'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { ADMIN_COOKIE_NAME, ADMIN_COOKIE_MAX_AGE, issueAdminKey } from '@/lib/admin/access'
+import { clearFailures, minutesLocked, recordFailure } from '@/lib/admin/pin-lockout'
 
-const DEFAULT_PIN = '2312'
+const PIN_RULE = /^\d{6,8}$/
+// Published in this repository's history, so it can never open anything.
+const RETIRED_DEFAULT_PIN = '2312'
 
-async function getStoredPin(): Promise<string> {
-  if (!supabase) return DEFAULT_PIN
-
-  const { data } = await supabase
-    .from('settings')
-    .select('value')
-    .eq('key', 'admin_pin')
-    .single()
-
-  return data?.value || DEFAULT_PIN
+async function getStoredPin(): Promise<string | null> {
+  const { data, error } = await supabase.from('settings').select('value').eq('key', 'admin_pin').maybeSingle()
+  if (error) throw new Error(`Could not read the PIN: ${error.message}`)
+  const pin = data?.value
+  return pin && pin !== RETIRED_DEFAULT_PIN ? pin : null
 }
 
-// Verify PIN
+function samePin(a: string, b: string): boolean {
+  const digest = (v: string) => createHash('sha256').update(v).digest()
+  return timingSafeEqual(digest(a), digest(b))
+}
+
+/** Checks a PIN and counts wrong ones. Returns an error response, or null when it is right. */
+async function refuseWrongPin(pin: unknown) {
+  const locked = await minutesLocked()
+  if (locked > 0) return errorResponse(`Too many wrong PINs. Try again in ${locked} minutes.`, 429)
+
+  const stored = await getStoredPin()
+  if (!stored) return errorResponse('No admin PIN is set yet. See "Admin PIN" in the README.', 503)
+
+  if (typeof pin !== 'string' || !samePin(pin, stored)) {
+    await recordFailure()
+    console.warn('[Admin] Wrong PIN')
+    return errorResponse('Incorrect PIN', 401)
+  }
+  await clearFailures()
+  return null
+}
+
+/** Sign in: a correct PIN sets the administrator cookie */
 export async function POST(request: NextRequest) {
   const err = checkSupabase()
   if (err) return err
 
-  const body = await request.json()
-  const { pin } = body
+  try {
+    const { pin } = await request.json()
+    if (!pin) return errorResponse('PIN is required', 400)
 
-  if (!pin) {
-    return errorResponse('PIN is required', 400)
+    const refused = await refuseWrongPin(pin)
+    if (refused) return refused
+
+    const key = await issueAdminKey()
+    if (!key) {
+      console.error('[Admin] No MEDIA_TOKEN_SECRET or TOKEN_ENCRYPTION_KEY set')
+      return errorResponse('Admin sign-in is not configured', 503)
+    }
+    const response = successResponse({ valid: true })
+    response.cookies.set(ADMIN_COOKIE_NAME, key, {
+      httpOnly: true,
+      sameSite: 'lax', // 'strict' would drop it on the way back from Google
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: ADMIN_COOKIE_MAX_AGE,
+    })
+    return response
+  } catch (e) {
+    console.error('[Admin] PIN check failed:', e)
+    return errorResponse('Could not check the PIN', 500)
   }
-
-  const storedPin = await getStoredPin()
-  const isValid = pin === storedPin
-
-  return successResponse({ valid: isValid })
 }
 
-// Update PIN
+/** Change the PIN. The middleware already requires the administrator cookie. */
 export async function PUT(request: NextRequest) {
   const err = checkSupabase()
   if (err) return err
 
-  const body = await request.json()
-  const { currentPin, newPin } = body
+  try {
+    const { currentPin, newPin } = await request.json()
+    if (!currentPin || !newPin) return errorResponse('Current PIN and new PIN are required', 400)
+    if (typeof newPin !== 'string' || !PIN_RULE.test(newPin)) return errorResponse('PIN must be 6-8 digits', 400)
 
-  if (!currentPin || !newPin) {
-    return errorResponse('Current PIN and new PIN are required', 400)
-  }
+    const refused = await refuseWrongPin(currentPin)
+    if (refused) return refused
 
-  if (newPin.length < 4 || newPin.length > 8) {
-    return errorResponse('PIN must be 4-8 digits', 400)
-  }
-
-  if (!/^\d+$/.test(newPin)) {
-    return errorResponse('PIN must contain only numbers', 400)
-  }
-
-  const storedPin = await getStoredPin()
-
-  if (currentPin !== storedPin) {
-    return errorResponse('Current PIN is incorrect', 403)
-  }
-
-  // Upsert the PIN setting
-  const { error } = await supabase
-    .from('settings')
-    .upsert(
-      { key: 'admin_pin', value: newPin, updated_at: new Date().toISOString() },
-      { onConflict: 'key' }
-    )
-
-  if (error) {
-    console.error('Failed to update PIN:', error)
+    const { error } = await supabase
+      .from('settings')
+      .upsert({ key: 'admin_pin', value: newPin, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+    if (error) throw new Error(error.message)
+    return successResponse({ updated: true })
+  } catch (e) {
+    console.error('[Admin] PIN change failed:', e)
     return errorResponse('Failed to update PIN', 500)
   }
-
-  return successResponse({ updated: true })
 }
 
-// Get PIN status (not the actual PIN, just if custom PIN is set)
+/** Is this browser signed in as administrator? The middleware answers 401 when it is not. */
 export async function GET() {
-  const err = checkSupabase()
-  if (err) return err
+  return successResponse({ signedIn: true })
+}
 
-  const storedPin = await getStoredPin()
-  const isCustom = storedPin !== DEFAULT_PIN
-
-  return successResponse({ isCustomPin: isCustom })
+/** Sign out */
+export async function DELETE() {
+  const response = successResponse({ signedOut: true })
+  response.cookies.delete(ADMIN_COOKIE_NAME)
+  return response
 }

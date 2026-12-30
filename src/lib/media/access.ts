@@ -62,7 +62,7 @@ function nowSeconds(): number {
   return Math.floor(Date.now() / 1000)
 }
 
-async function sign(payload: string, ttlSeconds: number): Promise<string | null> {
+export async function sign(payload: string, ttlSeconds: number): Promise<string | null> {
   const secret = getSecret()
   if (!secret) return null
   const exp = nowSeconds() + ttlSeconds
@@ -70,7 +70,7 @@ async function sign(payload: string, ttlSeconds: number): Promise<string | null>
   return `${exp}.${sig}`
 }
 
-async function verify(payload: string, value: string | undefined): Promise<boolean> {
+export async function verify(payload: string, value: string | undefined): Promise<boolean> {
   const secret = getSecret()
   if (!secret || !value) return false
 
