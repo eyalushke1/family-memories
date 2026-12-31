@@ -2,7 +2,16 @@ import { createHmac, timingSafeEqual } from 'crypto'
 import type { NextRequest } from 'next/server'
 import { supabase } from '@/lib/supabase/client'
 import { checkSupabase } from '@/lib/api/supabase-check'
-import { APP_SLUG, SESSION_COOKIE, SESSION_SECONDS, issueSession, portalAppUrl } from '@/lib/portal/session'
+import {
+  APP_SLUG,
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  VERIFIED_COOKIE,
+  VERIFIED_SECONDS,
+  issueAuthenticatorKey,
+  issueSession,
+  portalAppUrl,
+} from '@/lib/portal/session'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +20,8 @@ interface Ticket {
   sub: string
   jti: string
   exp: number
+  mfa?: boolean // the sign-in passed the authenticator app
+  admin?: boolean // open the admin area
 }
 
 /** The ticket's content when the signature, app and time are right; otherwise null. */
@@ -60,15 +71,18 @@ export async function GET(request: NextRequest) {
   const session = await issueSession(ticket.sub)
   if (!session) return refuse(503, 'Sign-in is not set up yet.')
 
-  // A relative address: behind Cloud Run the app does not reliably know its own.
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
-  return new Response(null, {
-    status: 303,
-    headers: {
-      Location: '/',
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-      'Set-Cookie': `${SESSION_COOKIE}=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure}`,
-    },
+  const cookie = (name: string, value: string, maxAge: number) =>
+    `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`
+
+  // A relative address: behind Cloud Run the app does not reliably know its own.
+  const headers = new Headers({
+    Location: ticket.admin === true ? '/admin' : '/',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
   })
+  headers.append('Set-Cookie', cookie(SESSION_COOKIE, session, SESSION_SECONDS))
+  const verified = ticket.mfa === true ? await issueAuthenticatorKey(ticket.sub) : null
+  if (verified) headers.append('Set-Cookie', cookie(VERIFIED_COOKIE, verified, VERIFIED_SECONDS))
+  return new Response(null, { status: 303, headers })
 }

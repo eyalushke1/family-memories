@@ -12,7 +12,7 @@ Family Memories — a private Netflix-style streaming platform for families. Nex
 - **Supabase client**: `src/lib/supabase/client.ts` — singleton with `{ db: { schema: 'family_memories' } }`
 - **API pattern**: All API routes use `checkSupabase()` guard + `successResponse()`/`errorResponse()` helpers from `src/lib/api/`
 - **Types**: `src/types/database.ts` has the full `Database` interface with `Row`, `Insert`, `Update` per table, plus flat aliases like `ClipRow`, `InsertClip`
-- **Admin auth**: a correct PIN (`POST /api/admin/pin`) sets the signed `fm-admin` cookie; `src/middleware.ts` refuses administrator endpoints without it. The list is `needsAdmin()` in `src/lib/admin/access.ts`: `/api/admin/*` is covered automatically, add anything else there. `AdminAuthGuard` only shows the PIN dialog.
+- **Admin auth**: a correct PIN (`POST /api/admin/pin`) sets the signed `fm-admin` cookie; `src/middleware.ts` refuses administrator endpoints without it, and without the `fm-verified` cookie that a Trust Coat ticket sets after the authenticator step (`src/lib/admin/gate.ts`). The list is `needsAdmin()` in `src/lib/admin/access.ts`: `/api/admin/*` is covered automatically, add anything else there. `AdminAuthGuard` only shows the PIN dialog.
 - **Profile identity**: `fm-profile-id` cookie (UUID), read via `document.cookie.match(/fm-profile-id=([^;]+)/)`
 - **State**: Zustand stores in `src/stores/`
 - **Styling**: Tailwind CSS with custom CSS variables (`bg-bg-card`, `text-text-primary`, `border-border`, etc.)

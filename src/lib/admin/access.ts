@@ -9,15 +9,17 @@ import { sign, verify } from '@/lib/media/access'
 
 export const ADMIN_COOKIE_NAME = 'fm-admin'
 export const ADMIN_COOKIE_MAX_AGE = 12 * 60 * 60 // 12h
-const PAYLOAD = 'admin:v1'
+
+// Bound to the person: the PIN one person entered does not serve the next one on this browser.
+const payload = (userId: string) => `admin:v2:${userId}`
 
 /** Mint the cookie value. Null when no signing secret is configured. */
-export function issueAdminKey(): Promise<string | null> {
-  return sign(PAYLOAD, ADMIN_COOKIE_MAX_AGE)
+export function issueAdminKey(userId: string): Promise<string | null> {
+  return sign(payload(userId), ADMIN_COOKIE_MAX_AGE)
 }
 
-export function verifyAdminKey(value: string | undefined): Promise<boolean> {
-  return verify(PAYLOAD, value)
+export function verifyAdminKey(value: string | undefined, userId: string): Promise<boolean> {
+  return verify(payload(userId), value)
 }
 
 const READ = new Set(['GET', 'HEAD', 'OPTIONS'])

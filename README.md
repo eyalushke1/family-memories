@@ -81,7 +81,9 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 Five wrong PINs lock the admin panel for 15 minutes, doubling up to 24 hours. To unlock it
 yourself: `DELETE FROM family_memories.settings WHERE key = 'admin_pin_failures';`
 
-The PIN protects managing. Watching is controlled by `VIEWER_GATE`, below.
+The PIN works only for someone whose Trust Coat sign-in passed the authenticator app. A password or a
+Google account alone is not enough. Both are asked again after 12 hours. In local development only the
+PIN is asked. Watching is controlled by `VIEWER_GATE`, below.
 
 ## Viewer sign-in (Trust Coat)
 

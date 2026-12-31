@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase/client'
 import { checkSupabase } from '@/lib/api/supabase-check'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import { ADMIN_COOKIE_NAME, ADMIN_COOKIE_MAX_AGE, issueAdminKey } from '@/lib/admin/access'
+import { adminState } from '@/lib/admin/gate'
 import { clearFailures, minutesLocked, recordFailure } from '@/lib/admin/pin-lockout'
 
 const PIN_RULE = /^\d{6,8}$/
@@ -45,13 +46,17 @@ export async function POST(request: NextRequest) {
   if (err) return err
 
   try {
+    // The middleware refuses this too. Checked before the PIN, so a stranger cannot use up the attempts.
+    const admin = await adminState(request)
+    if (admin.state !== 'pin' && admin.state !== 'ok') return errorResponse('Confirm with your authenticator app first', 403)
+
     const { pin } = await request.json()
     if (!pin) return errorResponse('PIN is required', 400)
 
     const refused = await refuseWrongPin(pin)
     if (refused) return refused
 
-    const key = await issueAdminKey()
+    const key = await issueAdminKey(admin.userId)
     if (!key) {
       console.error('[Admin] No MEDIA_TOKEN_SECRET or TOKEN_ENCRYPTION_KEY set')
       return errorResponse('Admin sign-in is not configured', 503)
@@ -95,7 +100,7 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-/** Is this browser signed in as administrator? The middleware answers 401 when it is not. */
+/** Is this browser signed in as administrator? The middleware answers 401 when the PIN is missing, 403 when the authenticator is. */
 export async function GET() {
   return successResponse({ signedIn: true })
 }

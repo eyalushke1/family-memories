@@ -6,13 +6,16 @@ import {
   issueMediaKey,
   verifyMediaKey,
 } from '@/lib/media/access'
-import { ADMIN_COOKIE_NAME, needsAdmin, routerPath, verifyAdminKey } from '@/lib/admin/access'
+import { needsAdmin, routerPath } from '@/lib/admin/access'
+import { adminState } from '@/lib/admin/gate'
 import {
   SESSION_COOKIE,
   acceptsMediaToken,
   checkSession,
   gateMode,
   isPublic,
+  portalAdminUrl,
+  type SessionResult,
 } from '@/lib/portal/session'
 
 /**
@@ -21,27 +24,42 @@ import {
  * directly. Browsers send it automatically on <video>/<img> requests, so no
  * client code needs to change.
  *
- * Administrator endpoints are refused here without the signed cookie that a
- * correct PIN sets (see lib/admin/access.ts). AdminAuthGuard only shows the
- * PIN dialog; it protects nothing by itself.
+ * Administrator endpoints are refused here without the authenticator step in
+ * Trust Coat and the PIN (see lib/admin/gate.ts). AdminAuthGuard only shows
+ * the PIN dialog; it protects nothing by itself.
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
   const isApi = /^\/+(api|%)/i.test(pathname)
 
-  if (isApi && needsAdmin(request.method, pathname) && !(await verifyAdminKey(request.cookies.get(ADMIN_COOKIE_NAME)?.value))) {
-    return NextResponse.json({ success: false, error: 'Administrator sign-in required' }, { status: 401 })
+  const path = routerPath(pathname)
+  let session: SessionResult | undefined
+
+  // Entering the PIN needs the authenticator first; everything else for administrators needs both.
+  const admin = isApi && needsAdmin(request.method, pathname)
+  if (admin || path === '/api/admin/pin') {
+    session = await checkSession(request.cookies.get(SESSION_COOKIE)?.value)
+    const { state } = await adminState(request, session)
+    if (state === 'unavailable') return unavailable()
+    if (state === 'authenticator') {
+      return NextResponse.json(
+        { success: false, error: 'Confirm with your authenticator app first', verifyUrl: portalAdminUrl() },
+        { status: 403 }
+      )
+    }
+    if (admin && state !== 'ok') {
+      return NextResponse.json({ success: false, error: 'Administrator sign-in required' }, { status: 401 })
+    }
   }
 
   // Viewers sign in through Trust Coat (see lib/portal/session.ts)
   const mode = gateMode()
-  const path = routerPath(pathname)
   if (mode === 'off' || (path !== null && isPublic(request.method, path))) {
     // A share visitor gets no media cookie once the gate is on: only the files of that link.
     return isApi || mode === 'on' ? NextResponse.next() : withMediaCookie(request)
   }
 
-  const session = await checkSession(request.cookies.get(SESSION_COOKIE)?.value)
+  session ??= await checkSession(request.cookies.get(SESSION_COOKIE)?.value)
 
   if (session.state !== 'ok') {
     if (path !== null && acceptsMediaToken(request.method, path) && request.nextUrl.searchParams.has('t')) {
@@ -54,9 +72,7 @@ export async function middleware(request: NextRequest) {
       console.warn(`[Gate] would refuse ${request.method} ${isApi ? 'api' : 'page'} (${session.state})`)
       return isApi ? NextResponse.next() : withMediaCookie(request)
     }
-    if (session.state === 'unavailable') {
-      return NextResponse.json({ success: false, error: 'Sign-in check unavailable, try again' }, { status: 503 })
-    }
+    if (session.state === 'unavailable') return unavailable()
     if (isApi) return NextResponse.json({ success: false, error: 'Sign in through Trust Coat' }, { status: 401 })
     // Show the sign-in page in place of the page asked for
     const signIn = request.nextUrl.clone()
@@ -77,6 +93,9 @@ export async function middleware(request: NextRequest) {
   }
   return response
 }
+
+const unavailable = () =>
+  NextResponse.json({ success: false, error: 'Sign-in check unavailable, try again' }, { status: 503 })
 
 /** Continue, and make sure the browser holds a valid media cookie. */
 async function withMediaCookie(request: NextRequest): Promise<NextResponse> {
