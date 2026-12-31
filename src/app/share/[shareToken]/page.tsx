@@ -55,7 +55,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ? `/api/media/files/${clip.thumbnail_path}?t=${thumbToken}`
     : null
 
+  // Without a base address Next.js writes http://localhost into the preview picture's link
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL
+
   return {
+    ...(appUrl ? { metadataBase: new URL(appUrl) } : {}),
     title: `${clip.title} — ${appName}`,
     description: clip.description || `Shared from ${appName}`,
     openGraph: {

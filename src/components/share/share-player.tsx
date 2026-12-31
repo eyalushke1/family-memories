@@ -10,6 +10,7 @@ interface ClipData {
   title: string
   description: string | null
   videoPath: string
+  videoToken: string | null
   thumbnailPath: string | null
   durationSeconds: number | null
 }
@@ -17,6 +18,7 @@ interface ClipData {
 interface IntroData {
   id: string
   videoPath: string
+  videoToken: string | null
   durationSeconds: number | null
 }
 
@@ -64,9 +66,9 @@ export function SharePlayer({ shareToken }: SharePlayerProps) {
   const introVideoRef = useRef<HTMLVideoElement>(null)
   const usedSignedMainUrlRef = useRef(false)
 
-  const fetchSignedUrl = useCallback(async (storagePath: string): Promise<string | null> => {
+  const fetchSignedUrl = useCallback(async (storagePath: string, token: string | null): Promise<string | null> => {
     try {
-      const res = await fetch(`/api/media/signed-url/${storagePath}`)
+      const res = await fetch(`/api/media/signed-url/${storagePath}?t=${token}`)
       const json = await res.json()
       if (json.success && json.url) return json.url
     } catch {
@@ -99,25 +101,20 @@ export function SharePlayer({ shareToken }: SharePlayerProps) {
         // Load video source
         const clipData = json.data.clip as ClipData
         if (clipData.videoPath === 'presentation') {
-          // Fetch presentation data from the presentations API (resolves media URLs)
-          const presRes = await fetch(`/api/presentations/${clipData.id}`)
-          const presJson = await presRes.json()
-          if (presJson.success && presJson.data) {
-            setPresentation(presJson.data)
-          }
+          setPresentation(json.data.presentation)
           setPlayState('ready')
         } else {
           // Resolve the main video URL — prefer a signed URL for direct storage
           // access, fall back to the media proxy.
-          const signedUrl = await fetchSignedUrl(clipData.videoPath)
+          const signedUrl = await fetchSignedUrl(clipData.videoPath, clipData.videoToken)
           usedSignedMainUrlRef.current = !!signedUrl
-          setMainVideoUrl(signedUrl || `/api/media/files/${clipData.videoPath}`)
+          setMainVideoUrl(signedUrl || `/api/media/files/${clipData.videoPath}?t=${clipData.videoToken}`)
 
           // Resolve the intro URL if there is one
           if (json.data.introClip) {
             const introData = json.data.introClip as IntroData
-            const introUrl = await fetchSignedUrl(introData.videoPath)
-            setIntroVideoUrl(introUrl || `/api/media/files/${introData.videoPath}`)
+            const introUrl = await fetchSignedUrl(introData.videoPath, introData.videoToken)
+            setIntroVideoUrl(introUrl || `/api/media/files/${introData.videoPath}?t=${introData.videoToken}`)
           }
 
           setPlayState('ready')
@@ -229,7 +226,7 @@ export function SharePlayer({ shareToken }: SharePlayerProps) {
     if (usedSignedMainUrlRef.current && video.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
       console.log('[Share] Signed URL failed, falling back to media proxy')
       usedSignedMainUrlRef.current = false
-      setMainVideoUrl(`/api/media/files/${clip.videoPath}`)
+      setMainVideoUrl(`/api/media/files/${clip.videoPath}?t=${clip.videoToken}`)
       return
     }
 

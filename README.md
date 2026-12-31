@@ -81,7 +81,24 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 Five wrong PINs lock the admin panel for 15 minutes, doubling up to 24 hours. To unlock it
 yourself: `DELETE FROM family_memories.settings WHERE key = 'admin_pin_failures';`
 
-The PIN protects managing. Viewers do not sign in: anyone with the address can watch.
+The PIN protects managing. Watching is controlled by `VIEWER_GATE`, below.
+
+## Viewer sign-in (Trust Coat)
+
+`VIEWER_GATE` decides who may watch:
+
+| Value | Meaning |
+|---|---|
+| `off` (default) | Anyone with the address can watch |
+| `log` | Same, and the log shows how many requests would be refused |
+| `on` | Viewers open the app from Trust Coat. Share links still work without an account |
+
+People register and sign in on `/signin`, with Google or with email and password. Both lead through
+Trust Coat, where the administrator approves them.
+
+It needs `PORTAL_HANDOFF_SECRET` (32+ characters, the same value as in Trust Coat) and the
+table from `scripts/create-portal-tickets-table.sql`. `PORTAL_URL` is optional
+(default `https://trust-coat.vercel.app`).
 
 ## Project Structure
 

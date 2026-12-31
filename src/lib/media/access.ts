@@ -13,9 +13,9 @@
  * Uses Web Crypto rather than node:crypto so the identical implementation runs
  * in both the Edge middleware and the Node route handlers.
  *
- * NOTE: this stops direct fetching of storage paths. It is not viewer
- * authentication — anyone who loads the site is issued a cookie. Real
- * protection requires a login, which this app does not have.
+ * NOTE: the cookie alone is not viewer authentication. With VIEWER_GATE=on the
+ * middleware gives it only to people signed in through Trust Coat, and share
+ * visitors use `?t=` (see lib/portal/session.ts).
  */
 
 const COOKIE_NAME = 'fm-media-key'
@@ -102,8 +102,8 @@ export function verifyMediaKey(value: string | undefined): Promise<boolean> {
 // ── Path-bound token (cookie-less consumers) ───────────────────────────────
 
 /** Sign a token that authorises exactly one storage path. */
-export function signMediaToken(storagePath: string): Promise<string | null> {
-  return sign(`media-path:v1:${storagePath}`, TOKEN_TTL_SECONDS)
+export function signMediaToken(storagePath: string, ttlSeconds = TOKEN_TTL_SECONDS): Promise<string | null> {
+  return sign(`media-path:v1:${storagePath}`, Math.min(ttlSeconds, TOKEN_TTL_SECONDS))
 }
 
 export function verifyMediaToken(
