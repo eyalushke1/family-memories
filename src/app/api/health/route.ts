@@ -1,14 +1,23 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
+import { ADMIN_COOKIE_NAME, verifyAdminKey } from '@/lib/admin/access'
 import { isSupabaseConfigured } from '@/lib/supabase/client'
 import { getSchedulerStatus } from '@/lib/keepalive/scheduler'
 import { isMediaAccessConfigured } from '@/lib/media/access'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   // The media gateway fails closed: with no signing secret every media request
   // is rejected, so this must be verifiable without shipping the secret.
   const mediaAccessConfigured = isMediaAccessConfigured()
+
+  const healthy = isSupabaseConfigured && mediaAccessConfigured
+  const status = healthy ? 'healthy' : 'misconfigured'
+
+  // How the server is set up is for the administrator only
+  if (!(await verifyAdminKey(request.cookies.get(ADMIN_COOKIE_NAME)?.value))) {
+    return NextResponse.json({ status }, { status: healthy ? 200 : 503 })
+  }
 
   const config = {
     supabaseConfigured: isSupabaseConfigured,
@@ -32,7 +41,6 @@ export async function GET() {
     }
   }
 
-  const healthy = isSupabaseConfigured && mediaAccessConfigured
   const problems = [
     !isSupabaseConfigured && 'Missing SUPABASE_URL or SUPABASE_KEY',
     !mediaAccessConfigured &&
@@ -40,7 +48,7 @@ export async function GET() {
   ].filter(Boolean)
 
   return NextResponse.json({
-    status: healthy ? 'healthy' : 'misconfigured',
+    status,
     config,
     keepalive,
     message: healthy ? 'All required environment variables are set' : problems.join('; '),

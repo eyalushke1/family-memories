@@ -22,18 +22,22 @@ export function verifyAdminKey(value: string | undefined): Promise<boolean> {
 
 const READ = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+/** The address as the router will see it: /api/%61dmin is /api/admin. Null when malformed. */
+export function routerPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname).replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+  } catch {
+    return null
+  }
+}
+
 /**
  * Which API calls are for the administrator only. Everything a viewer needs
  * (browse, watch, open or create a share link) is not listed.
  */
 export function needsAdmin(method: string, pathname: string): boolean {
-  let path: string
-  try {
-    // Compare what the router will see: /api/%61dmin is /api/admin
-    path = decodeURIComponent(pathname).replace(/\/{2,}/g, '/').replace(/\/+$/, '')
-  } catch {
-    return true // malformed address
-  }
+  const path = routerPath(pathname)
+  if (path === null) return true // malformed address
   const read = READ.has(method)
 
   if (path === '/api/admin/pin' && method === 'POST') return false // signing in

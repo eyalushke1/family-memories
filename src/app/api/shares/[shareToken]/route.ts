@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server'
 import { supabase } from '@/lib/supabase/client'
 import { checkSupabase } from '@/lib/api/supabase-check'
 import { successResponse, errorResponse } from '@/lib/api/response'
+import { signMediaToken } from '@/lib/media/access'
+import { loadPresentation } from '@/lib/presentations/load'
 import { SHARE_EXPIRY_DAY_OPTIONS, parseExpiryDays } from '@/lib/shares/expiry'
 
 /** GET — Validate share token and return clip data for playback */
@@ -64,25 +66,16 @@ export async function GET(
     introClip = intro
   }
 
-  // Fetch presentation data if this is a slideshow
-  let presentation = null
-  if (clip.video_path === 'presentation') {
-    const { data: pres } = await supabase
-      .from('presentations')
-      .select('*')
-      .eq('clip_id', clip.id)
-      .single()
+  // The visitor has no account: each file gets its own token, valid for 6 hours
+  // and never longer than the link itself.
+  const secondsLeft = share.expires_at
+    ? Math.floor((new Date(share.expires_at).getTime() - Date.now()) / 1000)
+    : undefined
+  const mediaToken = (path: string | null) => (path ? signMediaToken(path, secondsLeft) : null)
 
-    if (pres) {
-      const { data: slides } = await supabase
-        .from('presentation_slides')
-        .select('*')
-        .eq('presentation_id', pres.id)
-        .order('sort_order', { ascending: true })
-
-      presentation = { ...pres, slides: slides || [] }
-    }
-  }
+  const presentation = clip.video_path === 'presentation'
+    ? await loadPresentation(clip.id, async (path) => `/api/media/files/${path}?t=${await mediaToken(path)}`)
+    : null
 
   // Update view count and last viewed
   await supabase
@@ -99,12 +92,14 @@ export async function GET(
       title: clip.title,
       description: clip.description,
       videoPath: clip.video_path,
+      videoToken: await mediaToken(clip.video_path),
       thumbnailPath: clip.thumbnail_path,
       durationSeconds: clip.duration_seconds,
     },
     introClip: introClip ? {
       id: introClip.id,
       videoPath: introClip.video_path,
+      videoToken: await mediaToken(introClip.video_path),
       durationSeconds: introClip.duration_seconds,
     } : null,
     presentation,
