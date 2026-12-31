@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { ADMIN_COOKIE_NAME, verifyAdminKey } from '@/lib/admin/access'
+import { adminState } from '@/lib/admin/gate'
 import { isSupabaseConfigured } from '@/lib/supabase/client'
 import { getSchedulerStatus } from '@/lib/keepalive/scheduler'
 import { isMediaAccessConfigured } from '@/lib/media/access'
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const status = healthy ? 'healthy' : 'misconfigured'
 
   // How the server is set up is for the administrator only
-  if (!(await verifyAdminKey(request.cookies.get(ADMIN_COOKIE_NAME)?.value))) {
+  if ((await adminState(request)).state !== 'ok') {
     return NextResponse.json({ status }, { status: healthy ? 200 : 503 })
   }
 

@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase/client'
 import { checkSupabase } from '@/lib/api/supabase-check'
 import { successResponse, errorResponse } from '@/lib/api/response'
 import type { UpdateProfile } from '@/types/database'
-import { ADMIN_COOKIE_NAME, verifyAdminKey } from '@/lib/admin/access'
+import { adminState } from '@/lib/admin/gate'
 
 export async function GET(
   _request: NextRequest,
@@ -40,7 +40,7 @@ export async function PATCH(
 
   // A viewer may save the theme. Anything else is for the administrator.
   const themeOnly = Object.keys(body).every((key) => key === 'theme')
-  if (!themeOnly && !(await verifyAdminKey(request.cookies.get(ADMIN_COOKIE_NAME)?.value))) {
+  if (!themeOnly && (await adminState(request)).state !== 'ok') {
     return errorResponse('Administrator sign-in required', 401)
   }
 

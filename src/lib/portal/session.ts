@@ -39,6 +39,19 @@ export const portalGoogleUrl = () =>
 
 const now = () => Math.floor(Date.now() / 1000)
 
+/**
+ * Proof that this person's Trust Coat sign-in passed the authenticator app.
+ * Needed for the admin PIN (lib/admin/gate.ts), never for watching.
+ */
+export const VERIFIED_COOKIE = 'fm-verified'
+export const VERIFIED_SECONDS = 12 * 60 * 60
+export const issueAuthenticatorKey = (userId: string) => sign(`authenticator:v1:${userId}`, VERIFIED_SECONDS)
+export const verifyAuthenticatorKey = (value: string | undefined, userId: string) =>
+  verify(`authenticator:v1:${userId}`, value)
+
+/** Asks for the authenticator in Trust Coat, then opens the admin area. */
+export const portalAdminUrl = () => `${portalAppUrl()}?admin=1`
+
 /** Cookie value: <person>.<last check>.<expiry>.<signature> */
 export async function issueSession(userId: string, ttlSeconds = SESSION_SECONDS): Promise<string | null> {
   const checked = now()
@@ -47,7 +60,7 @@ export async function issueSession(userId: string, ttlSeconds = SESSION_SECONDS)
 }
 
 export type SessionResult =
-  | { state: 'ok'; renewed?: { value: string; maxAge: number } }
+  | { state: 'ok'; userId: string; renewed?: { value: string; maxAge: number } }
   | { state: 'none' }
   | { state: 'unavailable' }
 
@@ -55,7 +68,7 @@ export async function checkSession(cookie: string | undefined): Promise<SessionR
   const [userId, checked, exp, sig] = (cookie ?? '').split('.')
   if (!sig || !UUID_RE.test(userId)) return { state: 'none' }
   if (!(await verify(`session:v1:${userId}:${checked}`, `${exp}.${sig}`))) return { state: 'none' }
-  if (now() - Number(checked) < RECHECK_SECONDS) return { state: 'ok' }
+  if (now() - Number(checked) < RECHECK_SECONDS) return { state: 'ok', userId }
 
   const allowed = await hasAccess(userId)
   if (allowed === null) return { state: 'unavailable' }
@@ -64,7 +77,7 @@ export async function checkSession(cookie: string | undefined): Promise<SessionR
   // Same end date as before: a renewal never makes the sign-in longer.
   const maxAge = Number(exp) - now()
   const value = await issueSession(userId, maxAge)
-  return value ? { state: 'ok', renewed: { value, maxAge } } : { state: 'none' }
+  return value ? { state: 'ok', userId, renewed: { value, maxAge } } : { state: 'none' }
 }
 
 /** Trust Coat's own rule: active account, app switched on, unexpired access. Null: no answer. */
