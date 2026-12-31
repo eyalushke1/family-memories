@@ -151,8 +151,8 @@ export default function SettingsPage() {
       return
     }
 
-    if (newPin.length < 4 || newPin.length > 8) {
-      setError('PIN must be 4-8 digits')
+    if (newPin.length < 6 || newPin.length > 8) {
+      setError('PIN must be 6-8 digits')
       return
     }
 
@@ -234,7 +234,7 @@ export default function SettingsPage() {
               inputMode="numeric"
               value={newPin}
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-              placeholder="Enter new PIN (4-8 digits)"
+              placeholder="Enter new PIN (6-8 digits)"
               maxLength={8}
               className="w-full px-4 py-2 bg-bg-secondary border border-border rounded-lg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
             />
@@ -279,7 +279,7 @@ export default function SettingsPage() {
         </form>
 
         <p className="text-xs text-text-muted mt-4">
-          Default PIN: 2312. Keep your PIN secure and don&apos;t share it.
+          Keep your PIN secure and don&apos;t share it.
         </p>
       </div>
       {/* Share Link Settings */}

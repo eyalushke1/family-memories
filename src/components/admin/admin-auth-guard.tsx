@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { PinDialog } from './pin-dialog'
 
@@ -8,62 +8,25 @@ interface AdminAuthGuardProps {
   children: React.ReactNode
 }
 
-// Shared auth check function that can be used elsewhere
-export function isAdminAuthenticated(): boolean {
-  if (typeof window === 'undefined') return false
-  return sessionStorage.getItem('admin-auth') === 'true'
-}
-
-export function setAdminAuthenticated(value: boolean) {
-  if (typeof window === 'undefined') return
-  if (value) {
-    sessionStorage.setItem('admin-auth', 'true')
-  } else {
-    sessionStorage.removeItem('admin-auth')
-  }
-}
-
+/**
+ * Shows the PIN dialog until the server says this browser is signed in.
+ * The protection itself is in the middleware, which refuses the data.
+ */
 export function AdminAuthGuard({ children }: AdminAuthGuardProps) {
   const router = useRouter()
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null)
-
-  const checkAuth = useCallback(() => {
-    const auth = isAdminAuthenticated()
-    setIsAuthenticated(auth)
-  }, [])
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
 
   useEffect(() => {
-    // Check immediately
-    checkAuth()
-
-    // Also listen for storage events (in case auth changes in another tab)
-    const handleStorage = () => checkAuth()
-    window.addEventListener('storage', handleStorage)
-
-    // Check periodically in case it was set just before navigation
-    const interval = setInterval(checkAuth, 100)
-
-    // Clear interval after first successful check
-    const timeout = setTimeout(() => clearInterval(interval), 1000)
-
+    let cancelled = false
+    fetch('/api/admin/pin', { cache: 'no-store' })
+      .then((res) => !cancelled && setSignedIn(res.ok))
+      .catch(() => !cancelled && setSignedIn(false))
     return () => {
-      window.removeEventListener('storage', handleStorage)
-      clearInterval(interval)
-      clearTimeout(timeout)
+      cancelled = true
     }
-  }, [checkAuth])
+  }, [])
 
-  const handleSuccess = () => {
-    setAdminAuthenticated(true)
-    setIsAuthenticated(true)
-  }
-
-  const handleCancel = () => {
-    router.push('/')
-  }
-
-  // Loading state
-  if (isAuthenticated === null) {
+  if (signedIn === null) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg-primary">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -71,9 +34,8 @@ export function AdminAuthGuard({ children }: AdminAuthGuardProps) {
     )
   }
 
-  // Show PIN dialog if not authenticated
-  if (!isAuthenticated) {
-    return <PinDialog onSuccess={handleSuccess} onCancel={handleCancel} />
+  if (!signedIn) {
+    return <PinDialog onSuccess={() => setSignedIn(true)} onCancel={() => router.push('/')} />
   }
 
   return <>{children}</>
